@@ -23,6 +23,9 @@ def build_eu_profile(country: str = "") -> ProfileConfig:
         region="eu",
         patient_profile_url="http://hl7.eu/fhir/base/StructureDefinition/patient-eu",
         condition_profile_url="http://hl7.eu/fhir/base/StructureDefinition/condition-eu-core",
+        # EU Encounter and vital-signs intentionally sit at base-FHIR level: HL7 EU Base/Core
+        # does not add maternity-relevant constraints on these resources for this pipeline's scope.
+        # The EU-specific surface we demonstrate is Patient (patient-eu) and Condition (condition-eu-core).
         encounter_profile_url="http://hl7.org/fhir/StructureDefinition/Encounter",
         bp_observation_profile_url="http://hl7.org/fhir/StructureDefinition/bp",
         observation_profile_url="http://hl7.org/fhir/StructureDefinition/vitalsigns",
