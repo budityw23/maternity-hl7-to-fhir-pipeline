@@ -362,7 +362,7 @@ FHIR data is kept in the `hapi-data` volume and survives restarts. `reset.sh` de
 
 E2E tests auto-skip when the Docker stack is not running, so `pytest tests/` remains safe to run without Docker.
 
-**Test suite** · 318 tests. The 295 unit and integration tests cover 94.15% of application lines. The other 23 tests require the live Docker stack.
+**Test suite** · 361 tests. The 338 unit and integration tests cover 94.43% of application lines. The other 23 tests require the live Docker stack.
 
 ## Project Structure
 
@@ -442,10 +442,11 @@ maternity-hl7-to-fhir/
 | Correlation ID propagation | `X-Correlation-ID` is emitted in responses and every structured log line |
 | No PHI in INFO logs | Operational logs identify messages without logging names or dates of birth |
 | AU profile metadata | Patient, Condition, Encounter, and BP Observation include AU profile URLs |
-| AEST datetime output | HL7 timestamps are converted to ISO datetimes with `+10:00` offset |
+| HL7 timestamp offsets | ISO 8601 datetimes preserve the sender’s local time and UTC offset when supplied as `±HHMM`. Timestamps with a full date but no seconds produce a date only. |
 
 ### Known limitations
 
+- Timestamps without an offset use a fixed regional offset (`+10:00` for AU and `+01:00` for EU). Daylight saving time is not applied.
 - Resending a result with neither an order number nor an observation time creates a new record. The same applies to a diagnosis with neither a visit number nor a recorded date.
 - A correction that changes the observation time creates a new result.
 - Observations and Conditions saved before this change lack the new identifiers. The first resend creates another copy.

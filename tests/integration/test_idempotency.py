@@ -429,3 +429,21 @@ def test_fake_hapi_conditional_post():
         assert client.post(url, json=resource).status_code == 201
         assert client.post(url, headers=headers, json=resource).status_code == 412
         assert hapi.count("Encounter") == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("newer_first", [True, False])
+async def test_issued_order_across_offsets(empty_pipeline, newer_first):
+    """SYNTHETIC — NOT REAL PATIENT DATA. Compare 09:00 UTC and 12:30 UTC."""
+    client, hapi = empty_pipeline
+    await send(client, ADT)
+    await send(client, ORM)
+    older = dict(load(ORU), messageDatetime="20260420110000+0200")
+    newer = dict(correction(), messageDatetime="20260420090000-0330")
+    first, second = (newer, older) if newer_first else (older, newer)
+    await send(client, ORU, first)
+    original_id = weight(hapi)["id"]
+    await send(client, ORU, second)
+    assert hapi.count("Observation") == 3
+    assert weight(hapi)["id"] == original_id
+    assert weight(hapi)["valueQuantity"]["value"] == 69.5

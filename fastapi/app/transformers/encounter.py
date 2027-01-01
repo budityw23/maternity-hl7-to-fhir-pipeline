@@ -1,5 +1,3 @@
-import re
-
 from fhir.resources.R4B.codeableconcept import CodeableConcept
 from fhir.resources.R4B.coding import Coding
 from fhir.resources.R4B.encounter import Encounter
@@ -12,6 +10,7 @@ from fhir.resources.R4B.reference import Reference
 from app.models.adt_payload import AdtPayload
 from app.models.orm_payload import OrmPayload
 from app.profiles.base import ProfileConfig
+from app.transformers.hl7_datetime import _hl7_datetime_to_iso
 from app.valuesets.hl7_to_fhir_encounter import map_encounter_status, map_patient_class
 
 VISIT_NUMBER_SYSTEM = "http://hospital.local/visit-number"
@@ -19,19 +18,6 @@ PARTICIPATION_TYPE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-Participat
 SNOMED_SYSTEM = "http://snomed.info/sct"
 ANTENATAL_CARE_CODE = "424525001"
 ANTENATAL_CARE_DISPLAY = "Antenatal care"
-
-
-def _hl7_datetime_to_iso(hl7_dt: str, timezone_offset: str) -> str:
-    """Convert HL7 datetime YYYYMMDDHHMMSS to ISO 8601 with configurable offset."""
-    cleaned = re.sub(r"[^0-9]", "", hl7_dt)
-    if len(cleaned) >= 14:
-        return (
-            f"{cleaned[:4]}-{cleaned[4:6]}-{cleaned[6:8]}"
-            f"T{cleaned[8:10]}:{cleaned[10:12]}:{cleaned[12:14]}{timezone_offset}"
-        )
-    if len(cleaned) >= 8:
-        return f"{cleaned[:4]}-{cleaned[4:6]}-{cleaned[6:8]}"
-    return hl7_dt
 
 
 def build_encounter(
