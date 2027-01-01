@@ -358,6 +358,8 @@ PROFILE_REGION=eu PROFILE_COUNTRY=uk ./scripts/up.sh
 python -m pytest tests/e2e/test_eu_pipeline.py -v
 ```
 
+FHIR data is kept in the `hapi-data` volume and survives restarts. `reset.sh` deletes it.
+
 E2E tests auto-skip when the Docker stack is not running, so `pytest tests/` remains safe to run without Docker.
 
 **Test suite** · 303 tests. The 280 unit and integration tests cover 93.41% of application lines. The other 23 tests require the live Docker stack.
