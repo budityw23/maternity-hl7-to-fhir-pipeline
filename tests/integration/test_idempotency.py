@@ -323,9 +323,12 @@ async def test_adt_without_diagnoses_validates_visit(empty_pipeline, monkeypatch
         return hapi.handle(request)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(validate)) as server:
-        with monkeypatch.context() as patch:
-            patch.setattr(app.state, "http_client", server)
+        working = app.state.http_client
+        app.state.http_client = server
+        try:
             await send(client, ADT, dict(load(ADT), diagnoses=[]))
+        finally:
+            app.state.http_client = working
     assert validated == ["Patient", "Encounter"]
     assert hapi.count("Encounter") == 1
     assert hapi.count("Condition") == 0
@@ -364,11 +367,14 @@ async def test_bodyless_admission_response(
         return hapi.handle(request)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(bodyless)) as server:
-        with monkeypatch.context() as patch:
-            patch.setattr(app.state, "http_client", server)
+        working = app.state.http_client
+        app.state.http_client = server
+        try:
             response = await client.post(
                 ADT[0], json=dict(load(ADT), visitNumber=visit)
             )
+        finally:
+            app.state.http_client = working
     if matches == 1:
         assert response.status_code == 200
         (condition,) = hapi.resources["Condition"].values()
