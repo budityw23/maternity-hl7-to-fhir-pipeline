@@ -98,11 +98,10 @@ class TestEncounterEndpoint:
     @pytest.mark.asyncio
     async def test_success_returns_encounter_id(self):
         with _hapi_mock_with_patient():
-            async with app.router.lifespan_context(app):
-                async with await _client() as client:
-                    response = await client.post(
-                        "/fhir/Encounter", json=self._valid_payload()
-                    )
+            async with app.router.lifespan_context(app), await _client() as client:
+                response = await client.post(
+                    "/fhir/Encounter", json=self._valid_payload()
+                )
         assert response.status_code == 200
         body = response.json()
         assert body["encounterId"] == "enc-1"
@@ -110,11 +109,10 @@ class TestEncounterEndpoint:
     @pytest.mark.asyncio
     async def test_missing_patient_returns_422(self):
         with _hapi_mock_no_patient():
-            async with app.router.lifespan_context(app):
-                async with await _client() as client:
-                    response = await client.post(
-                        "/fhir/Encounter", json=self._valid_payload()
-                    )
+            async with app.router.lifespan_context(app), await _client() as client:
+                response = await client.post(
+                    "/fhir/Encounter", json=self._valid_payload()
+                )
         assert response.status_code == 422
         body = response.json()
         assert "Patient not found" in body["detail"]

@@ -120,11 +120,10 @@ class TestObservationEndpoint:
     @pytest.mark.asyncio
     async def test_simple_observation_success(self):
         with _hapi_mock_full():
-            async with app.router.lifespan_context(app):
-                async with await _client() as client:
-                    response = await client.post(
-                        "/fhir/Observation/bundle", json=self._valid_payload()
-                    )
+            async with app.router.lifespan_context(app), await _client() as client:
+                response = await client.post(
+                    "/fhir/Observation/bundle", json=self._valid_payload()
+                )
         assert response.status_code == 200
         body = response.json()
         assert body["observationIds"] == ["obs-1"]
@@ -158,12 +157,11 @@ class TestObservationEndpoint:
             },
         ]
         with _hapi_mock_full():
-            async with app.router.lifespan_context(app):
-                async with await _client() as client:
-                    response = await client.post(
-                        "/fhir/Observation/bundle",
-                        json=self._valid_payload(observations),
-                    )
+            async with app.router.lifespan_context(app), await _client() as client:
+                response = await client.post(
+                    "/fhir/Observation/bundle",
+                    json=self._valid_payload(observations),
+                )
         assert response.status_code == 200
         body = response.json()
         assert body["observationIds"] == ["obs-1", "obs-2"]
@@ -171,12 +169,11 @@ class TestObservationEndpoint:
     @pytest.mark.asyncio
     async def test_empty_observations_returns_empty(self):
         with _hapi_mock_full():
-            async with app.router.lifespan_context(app):
-                async with await _client() as client:
-                    response = await client.post(
-                        "/fhir/Observation/bundle",
-                        json=self._valid_payload(observations=[]),
-                    )
+            async with app.router.lifespan_context(app), await _client() as client:
+                response = await client.post(
+                    "/fhir/Observation/bundle",
+                    json=self._valid_payload(observations=[]),
+                )
         assert response.status_code == 200
         body = response.json()
         assert body["observationIds"] == []
@@ -184,11 +181,10 @@ class TestObservationEndpoint:
     @pytest.mark.asyncio
     async def test_missing_patient_returns_422(self):
         with _hapi_mock_no_patient():
-            async with app.router.lifespan_context(app):
-                async with await _client() as client:
-                    response = await client.post(
-                        "/fhir/Observation/bundle", json=self._valid_payload()
-                    )
+            async with app.router.lifespan_context(app), await _client() as client:
+                response = await client.post(
+                    "/fhir/Observation/bundle", json=self._valid_payload()
+                )
         assert response.status_code == 422
 
     @pytest.mark.asyncio

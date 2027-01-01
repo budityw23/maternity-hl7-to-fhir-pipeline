@@ -224,8 +224,12 @@ async def test_failed_fresh_search_prevents_write(pipeline, monkeypatch, tmp_pat
         return hapi.handle(request)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(fail_search)) as failing:
-        monkeypatch.setattr(app.state, "http_client", failing)
-        response = await client.post(ORU[0], json=correction())
+        working = app.state.http_client
+        app.state.http_client = failing
+        try:
+            response = await client.post(ORU[0], json=correction())
+        finally:
+            app.state.http_client = working
     assert response.status_code == 502
     assert list(tmp_path.glob("*.json"))
     assert json.dumps(hapi.resources["Observation"]) == original

@@ -9,8 +9,12 @@ and vice versa"). Transformer *logic* is region-agnostic; only the ProfileConfig
 import json
 
 import pytest
-
-from app.models.adt_payload import AdtPayload, AddressPayload, DiagnosisPayload, NamePayload
+from app.models.adt_payload import (
+    AddressPayload,
+    AdtPayload,
+    DiagnosisPayload,
+    NamePayload,
+)
 from app.models.oru_payload import ObservationPayload, OruPayload
 from app.profiles.au_profile import AU_PROFILE
 from app.profiles.eu_profile import build_eu_profile
