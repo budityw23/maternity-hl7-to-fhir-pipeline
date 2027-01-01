@@ -14,6 +14,21 @@ class HapiClient:
         self._client = http_client
         self._base = settings.hapi_base_url
 
+    async def find_observation(self, identifier: str) -> dict[str, Any] | None:
+        response = await self._client.get(
+            f"{self._base}/Observation",
+            params={"identifier": identifier},
+            headers={"Cache-Control": "no-cache"},
+        )
+        response.raise_for_status()
+        bundle = response.json()
+        entries = bundle.get("entry", [])
+        if not entries and bundle.get("total") == 0:
+            return None
+        if len(entries) != 1 or bundle.get("total", 1) != 1:
+            raise httpx.HTTPError("Expected a unique Observation search result")
+        return cast("dict[str, Any]", entries[0]["resource"])
+
     async def upsert_resource(
         self,
         resource_type: str,

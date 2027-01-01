@@ -3,6 +3,8 @@
     "messageType": "ORU^R01",
     "mrn": "1234567",
     "visitNumber": "VN00012",
+    "orderNumber": "ORD0001",
+    "messageDatetime": "20260420103000",
     "orderCode": "ANC",
     "orderDisplay": "Antenatal Checkup",
     "observations": [

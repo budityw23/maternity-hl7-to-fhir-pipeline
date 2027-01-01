@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field, field_validator
 
 class ObservationPayload(BaseModel):
     setId: int
+    subId: str = ""
     valueType: str = "NM"
     code: str
     display: str
@@ -36,6 +37,8 @@ class OruPayload(BaseModel):
     messageType: str = "ORU^R01"
     mrn: str
     visitNumber: str = ""
+    messageDatetime: str = ""
+    orderNumber: str = ""
     orderCode: str = ""
     orderDisplay: str = ""
     observations: list[ObservationPayload] = Field(default_factory=list)

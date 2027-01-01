@@ -2,6 +2,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Any, cast
 
 import httpx
@@ -144,6 +145,29 @@ async def _validate_if_enabled(
         )
 
 
+async def _save_result(
+    hapi: HapiClient, data: dict[str, Any], correlation_id: str
+) -> str:
+    logger = logging.getLogger("app.fhir")
+    resource_type = data["resourceType"]
+    if data.get("identifier"):
+        identifier = data["identifier"][0]
+        query = f"{identifier['system']}|{identifier['value']}"
+        if resource_type == "Observation" and data.get("issued"):
+            stored = await hapi.find_observation(query)
+            issued = datetime.fromisoformat(data["issued"])
+            if stored and stored.get("issued") and datetime.fromisoformat(stored["issued"]) > issued:
+                logger.info("Observation ignored older message id=%s correlationId=%s", stored["id"], correlation_id)
+                return str(stored["id"])
+        resource_id = await hapi.upsert_resource(resource_type, data, query)
+    else:
+        logger.warning("%s cannot be matched on resend correlationId=%s", resource_type, correlation_id)
+        resource_id = await hapi.create_resource(resource_type, data)
+
+    logger.info("%s persisted id=%s correlationId=%s", resource_type, resource_id, correlation_id)
+    return resource_id
+
+
 @app.post("/fhir/Patient")
 async def transform_patient(payload: AdtPayload) -> Any:
     logger = logging.getLogger("app.fhir.patient")
@@ -177,13 +201,7 @@ async def transform_patient(payload: AdtPayload) -> Any:
             for condition in conditions:
                 condition_data = _resource_to_json(condition)
                 await _validate_if_enabled(hapi, "Condition", condition_data, payload.correlationId)
-                condition_id = await hapi.create_resource("Condition", condition_data)
-                condition_ids.append(condition_id)
-                logger.info(
-                    "Condition persisted id=%s correlationId=%s",
-                    condition_id,
-                    payload.correlationId,
-                )
+                condition_ids.append(await _save_result(hapi, condition_data, payload.correlationId))
 
         return {
             "patientId": patient_id,
@@ -275,13 +293,7 @@ async def transform_observations(payload: OruPayload) -> Any:
         for obs in observations:
             obs_data = _resource_to_json(obs)
             await _validate_if_enabled(hapi, "Observation", obs_data, payload.correlationId)
-            obs_id = await hapi.create_resource("Observation", obs_data)
-            observation_ids.append(obs_id)
-            logger.info(
-                "Observation persisted id=%s correlationId=%s",
-                obs_id,
-                payload.correlationId,
-            )
+            observation_ids.append(await _save_result(hapi, obs_data, payload.correlationId))
 
         return {
             "observationIds": observation_ids,

@@ -129,6 +129,7 @@ def build_patient_payload(segments: list[list[str]], correlation_id: str) -> dic
         "correlationId": correlation_id,
         "messageType": "ADT^A01",
         "mrn": mrn,
+        "visitNumber": _comp(_field(_first_segment(segments, "PV1"), 19), 1),
         "ihi": ihi,
         "name": {
             "family": _decode_hl7_escapes(_comp(name, 1)),
@@ -213,6 +214,7 @@ def build_observation_payload(segments: list[list[str]], correlation_id: str) ->
         value: float | str = float(raw_value) if raw_value else ""
         observations.append(
             {
+                "subId": _field(obx, 4),
                 "setId": int(_field(obx, 1)),
                 "valueType": _field(obx, 2),
                 "code": _comp(code, 1),
@@ -233,6 +235,8 @@ def build_observation_payload(segments: list[list[str]], correlation_id: str) ->
         "messageType": "ORU^R01",
         "mrn": mrn,
         "visitNumber": _field(pv1, 19),
+        "messageDatetime": _field(_first_segment(segments, "MSH"), 6),
+        "orderNumber": _comp(_field(obr, 2), 1) or _comp(_field(obr, 3), 1),
         "orderCode": _comp(order, 1),
         "orderDisplay": _comp(order, 2),
         "observations": observations,
@@ -453,3 +457,31 @@ class TestEscapedNameContract:
         assert model.gender == "F"
         assert model.phone == "0412987654"
         assert len(model.diagnoses) == 1
+
+
+@pytest.mark.parametrize("suffix,order,time", [
+    ("", "ORD0001", "20260420103000"),
+    ("_correction", "ORD0001", "20260420113000"),
+    ("_other_order", "ORD0002", "20260420103000"),
+])
+def test_oru_message_identity(suffix, order, time):
+    segments = _load(f"oru_r01_vitals{suffix}.hl7")
+    payload = build_observation_payload(segments, "test-order")
+    assert payload["orderNumber"] == order
+    assert payload["messageDatetime"] == time
+
+
+def test_filler_order_and_obx_sub_id():
+    segments = _load("oru_r01_vitals.hl7")
+    _first_segment(segments, "OBR")[2:4] = ["", "FILLER^LAB"]
+    _first_segment(segments, "OBX")[4] = "B"
+    payload = build_observation_payload(segments, "test-fallback")
+    assert payload["orderNumber"] == "FILLER"
+    assert payload["observations"][0]["subId"] == "B"
+
+
+def test_adt_visit_optional():
+    segments = _load("adt_a01_normal_delivery.hl7")
+    assert build_patient_payload(segments, "test-visit")["visitNumber"] == "VN00001"
+    without_visit = [s for s in segments if s[0] != "PV1"]
+    assert build_patient_payload(without_visit, "test-no-visit")["visitNumber"] == ""
