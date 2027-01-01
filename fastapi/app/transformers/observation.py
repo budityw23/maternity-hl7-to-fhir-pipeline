@@ -1,13 +1,16 @@
 import re
+from collections import Counter
 
 from fhir.resources.R4B.codeableconcept import CodeableConcept
 from fhir.resources.R4B.coding import Coding
+from fhir.resources.R4B.identifier import Identifier
 from fhir.resources.R4B.meta import Meta
 from fhir.resources.R4B.narrative import Narrative
 from fhir.resources.R4B.observation import Observation, ObservationComponent
 from fhir.resources.R4B.quantity import Quantity
 from fhir.resources.R4B.reference import Reference
 
+from app.identifiers import OBSERVATION_SYSTEM, identifier_value
 from app.models.oru_payload import ObservationPayload, OruPayload
 from app.profiles.base import ProfileConfig
 from app.valuesets.hl7_to_fhir_observation import (
@@ -202,31 +205,43 @@ def build_observations(
     bp_systolic: ObservationPayload | None = None
     bp_diastolic: ObservationPayload | None = None
 
+    occurrences: Counter[tuple[str, str, str]] = Counter()
+
+    def identify(result: Observation, code: str, sub_id: str, observed: str) -> Observation:
+        if re.match(r"^\d{14}", payload.messageDatetime):
+            result.issued = _hl7_datetime_to_iso(payload.messageDatetime, profile.timezone_offset)
+        if payload.orderNumber or observed:
+            # Count repeats only within this message, in source order.
+            key = (code, sub_id, observed)
+            occurrences[key] += 1
+            parts = [payload.mrn, payload.visitNumber, payload.orderNumber, *key]
+            if occurrences[key] > 1:
+                parts.append(str(occurrences[key]))
+            result.identifier = [Identifier(system=OBSERVATION_SYSTEM, value=identifier_value(parts))]
+        return result
+
+    def single(item: ObservationPayload) -> Observation:
+        result = _build_single_observation(item, patient_reference, encounter_reference, profile)
+        return identify(result, item.code, item.subId, item.observationDatetime)
+
     for obs in payload.observations:
         if obs.code == BP_SYSTOLIC_CODE:
             bp_systolic = obs
         elif obs.code == BP_DIASTOLIC_CODE:
             bp_diastolic = obs
         else:
-            observations.append(
-                _build_single_observation(obs, patient_reference, encounter_reference, profile)
-            )
+            observations.append(single(obs))
 
     if bp_systolic and bp_diastolic:
-        observations.insert(
-            0,
-            _build_bp_panel_observation(
-                bp_systolic, bp_diastolic, patient_reference, encounter_reference, profile
-            ),
+        panel = _build_bp_panel_observation(
+            bp_systolic, bp_diastolic, patient_reference, encounter_reference, profile
         )
+        observed = bp_systolic.observationDatetime or bp_diastolic.observationDatetime
+        observations.insert(0, identify(panel, BP_PANEL_CODE, bp_systolic.subId, observed))
     else:
         if bp_systolic:
-            observations.append(
-                _build_single_observation(bp_systolic, patient_reference, encounter_reference, profile)
-            )
+            observations.append(single(bp_systolic))
         if bp_diastolic:
-            observations.append(
-                _build_single_observation(bp_diastolic, patient_reference, encounter_reference, profile)
-            )
+            observations.append(single(bp_diastolic))
 
     return observations

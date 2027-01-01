@@ -54,6 +54,8 @@ This differs from Australia's flatter AU Base → AU Core approach.
 | Encounter | `http://hl7.org/fhir/StructureDefinition/Encounter` | No EU-specific profile |
 | Observation (BP) | `http://hl7.org/fhir/StructureDefinition/bp` | FHIR core BP profile |
 
+EU Encounter and vital-sign Observations are declared at base FHIR R4; the EU-specific profiles applied here are `patient-eu` and `condition-eu-core`.
+
 ## 4. National Identifier Systems
 
 | Country | Identifier | FHIR System URI |

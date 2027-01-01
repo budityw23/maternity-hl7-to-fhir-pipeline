@@ -3,10 +3,12 @@ import re
 from fhir.resources.codeableconcept import CodeableConcept
 from fhir.resources.coding import Coding
 from fhir.resources.condition import Condition
+from fhir.resources.identifier import Identifier
 from fhir.resources.meta import Meta
 from fhir.resources.narrative import Narrative
 from fhir.resources.reference import Reference
 
+from app.identifiers import CONDITION_SYSTEM, identifier_value
 from app.models.adt_payload import AdtPayload, DiagnosisPayload
 from app.profiles.base import ProfileConfig
 
@@ -69,4 +71,12 @@ def build_conditions(
     profile: ProfileConfig,
 ) -> list[Condition]:
     """Build Condition resources for all diagnoses in an ADT payload."""
-    return [build_condition(dx, patient_reference, profile) for dx in payload.diagnoses]
+    conditions = []
+    for dx in payload.diagnoses:
+        condition = build_condition(dx, patient_reference, profile)
+        if payload.visitNumber or dx.recordedDate:
+            source = "visit" if payload.visitNumber else "date"
+            parts = [payload.mrn, dx.code, source, payload.visitNumber or dx.recordedDate]
+            condition.identifier = [Identifier(system=CONDITION_SYSTEM, value=identifier_value(parts))]
+        conditions.append(condition)
+    return conditions

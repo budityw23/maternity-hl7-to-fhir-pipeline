@@ -2,6 +2,7 @@
     "correlationId": "550e8400-e29b-41d4-a716-446655440000",
     "messageType": "ADT^A01",
     "mrn": "1234567",
+    "visitNumber": "VN00001",
     "ihi": "8003608166690503",
     "name": {
         "family": "TEST",

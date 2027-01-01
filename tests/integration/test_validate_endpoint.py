@@ -35,12 +35,11 @@ class TestValidateEndpoint:
     @pytest.mark.asyncio
     async def test_valid_resource_returns_outcome(self) -> None:
         with _hapi_validate_mock(valid=True):
-            async with app.router.lifespan_context(app):
-                async with await _client() as client:
-                    response = await client.post(
-                        "/fhir/validate/Patient",
-                        json={"resourceType": "Patient", "name": [{"family": "Test"}]},
-                    )
+            async with app.router.lifespan_context(app), await _client() as client:
+                response = await client.post(
+                    "/fhir/validate/Patient",
+                    json={"resourceType": "Patient", "name": [{"family": "Test"}]},
+                )
 
         assert response.status_code == 200
         body = response.json()
@@ -49,12 +48,11 @@ class TestValidateEndpoint:
     @pytest.mark.asyncio
     async def test_invalid_resource_returns_errors(self) -> None:
         with _hapi_validate_mock(valid=False):
-            async with app.router.lifespan_context(app):
-                async with await _client() as client:
-                    response = await client.post(
-                        "/fhir/validate/Patient",
-                        json={"resourceType": "Patient"},
-                    )
+            async with app.router.lifespan_context(app), await _client() as client:
+                response = await client.post(
+                    "/fhir/validate/Patient",
+                    json={"resourceType": "Patient"},
+                )
 
         assert response.status_code == 200
         body = response.json()

@@ -122,6 +122,6 @@ Confirmed against a live stack (`nextgenhealthcare/connect:4.5.2`, HAPI v7.0.3):
 - `ADT^A01` → `MSA|AA` → Patient (`gender=female`, `birthDate=1992-03-15`, MRN + IHI) + Condition (O80, ICD-10-AM) persisted in HAPI.
 - `ORM^O01` → Encounter (`class=AMB`, visit `VN00012`, admit `…+10:00`) persisted.
 - `ORU^R01` → 3 Observations incl. the **BP panel merge** (85354-9 with systolic 118 + diastolic 76) under the AU BP profile.
-- Re-sending `ADT^A01` does **not** duplicate the Patient (idempotent conditional update).
+- Sending the same `ADT^A01` sample twice through MLLP leaves one Patient and one Condition for the AU sample, or one Patient and two Conditions for the EU sample.
 - `invalid/adt_missing_mrn.hl7` → FastAPI 422 → `MSA|AE` + dead-letter file written with correlation ID.
 - FastAPI down (stopped) → `MSA|AE` (HTTP Sender timeout triggers ERROR status).

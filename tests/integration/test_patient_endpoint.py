@@ -69,24 +69,23 @@ class TestPatientEndpoint:
     @pytest.mark.asyncio
     async def test_success_returns_patient_id(self):
         with _hapi_mock():
-            async with app.router.lifespan_context(app):
-                async with await _client() as client:
-                    response = await client.post(
-                        "/fhir/Patient",
-                        json={
-                            "correlationId": "int-test-001",
-                            "mrn": "1234567",
-                            "name": {"family": "Smith", "given": "Jane"},
-                            "birthDate": "19920315",
-                            "gender": "F",
-                            "address": {
-                                "line": "1 Test St",
-                                "city": "Sydney",
-                                "state": "NSW",
-                                "postalCode": "2000",
-                            },
+            async with app.router.lifespan_context(app), await _client() as client:
+                response = await client.post(
+                    "/fhir/Patient",
+                    json={
+                        "correlationId": "int-test-001",
+                        "mrn": "1234567",
+                        "name": {"family": "Smith", "given": "Jane"},
+                        "birthDate": "19920315",
+                        "gender": "F",
+                        "address": {
+                            "line": "1 Test St",
+                            "city": "Sydney",
+                            "state": "NSW",
+                            "postalCode": "2000",
                         },
-                    )
+                    },
+                )
         assert response.status_code == 200
         body = response.json()
         assert body["patientId"] == "pat-1"
@@ -95,25 +94,24 @@ class TestPatientEndpoint:
     @pytest.mark.asyncio
     async def test_with_diagnosis_returns_condition_ids(self):
         with _hapi_mock():
-            async with app.router.lifespan_context(app):
-                async with await _client() as client:
-                    response = await client.post(
-                        "/fhir/Patient",
-                        json={
-                            "correlationId": "int-test-002",
-                            "mrn": "1234567",
-                            "name": {"family": "Smith", "given": "Jane"},
-                            "birthDate": "19920315",
-                            "gender": "F",
-                            "address": {
-                                "line": "1 Test St",
-                                "city": "Sydney",
-                                "state": "NSW",
-                                "postalCode": "2000",
-                            },
-                            "diagnoses": [{"code": "O80", "display": "Normal delivery"}],
+            async with app.router.lifespan_context(app), await _client() as client:
+                response = await client.post(
+                    "/fhir/Patient",
+                    json={
+                        "correlationId": "int-test-002",
+                        "mrn": "1234567",
+                        "name": {"family": "Smith", "given": "Jane"},
+                        "birthDate": "19920315",
+                        "gender": "F",
+                        "address": {
+                            "line": "1 Test St",
+                            "city": "Sydney",
+                            "state": "NSW",
+                            "postalCode": "2000",
                         },
-                    )
+                        "diagnoses": [{"code": "O80", "display": "Normal delivery"}],
+                    },
+                )
         assert response.status_code == 200
         body = response.json()
         assert body["conditionIds"] == ["cond-1"]
@@ -164,23 +162,22 @@ class TestPatientEndpoint:
     @pytest.mark.asyncio
     async def test_correlation_id_in_response_header(self):
         with _hapi_mock():
-            async with app.router.lifespan_context(app):
-                async with await _client() as client:
-                    response = await client.post(
-                        "/fhir/Patient",
-                        json={
-                            "correlationId": "int-test-005",
-                            "mrn": "1234567",
-                            "name": {"family": "Smith", "given": "Jane"},
-                            "birthDate": "19920315",
-                            "gender": "F",
-                            "address": {
-                                "line": "1 Test St",
-                                "city": "Sydney",
-                                "state": "NSW",
-                                "postalCode": "2000",
-                            },
+            async with app.router.lifespan_context(app), await _client() as client:
+                response = await client.post(
+                    "/fhir/Patient",
+                    json={
+                        "correlationId": "int-test-005",
+                        "mrn": "1234567",
+                        "name": {"family": "Smith", "given": "Jane"},
+                        "birthDate": "19920315",
+                        "gender": "F",
+                        "address": {
+                            "line": "1 Test St",
+                            "city": "Sydney",
+                            "state": "NSW",
+                            "postalCode": "2000",
                         },
-                        headers={"X-Correlation-ID": "my-corr-id"},
-                    )
+                    },
+                    headers={"X-Correlation-ID": "my-corr-id"},
+                )
         assert response.headers.get("X-Correlation-ID") == "my-corr-id"

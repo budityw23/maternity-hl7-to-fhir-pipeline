@@ -360,7 +360,7 @@ python -m pytest tests/e2e/test_eu_pipeline.py -v
 
 E2E tests auto-skip when the Docker stack is not running, so `pytest tests/` remains safe to run without Docker.
 
-**Coverage**: 271 tests and 90% line coverage.
+**Test suite** · 303 tests. The 280 unit and integration tests cover 93.41% of application lines. The other 23 tests require the live Docker stack.
 
 ## Project Structure
 
@@ -432,7 +432,7 @@ maternity-hl7-to-fhir/
 
 | Decision | Rationale |
 |---|---|
-| Conditional PUT for idempotency | Re-sending the same HL7 message produces no duplicate Patient or Encounter resources |
+| Conditional PUT for idempotency | Patient, Encounter, Observation and Condition use conditional PUT when a stable identifier is available. For a matching Observation, an older message is ignored when both issue times are known. |
 | Explicit FHIR model construction | Resources pass `fhir.resources` Pydantic validation before HAPI submission |
 | BP panel merging | Consecutive systolic/diastolic OBX values become a single BP Observation |
 | RFC 7807 error responses | Standard `problem+json` bodies make failures predictable for upstream systems |
@@ -441,6 +441,14 @@ maternity-hl7-to-fhir/
 | No PHI in INFO logs | Operational logs identify messages without logging names or dates of birth |
 | AU profile metadata | Patient, Condition, Encounter, and BP Observation include AU profile URLs |
 | AEST datetime output | HL7 timestamps are converted to ISO datetimes with `+10:00` offset |
+
+### Known limitations
+
+- Resending a result with neither an order number nor an observation time creates a new record. The same applies to a diagnosis with neither a visit number nor a recorded date.
+- A correction that changes the observation time creates a new result.
+- Observations and Conditions saved before this change lack the new identifiers. The first resend creates another copy.
+- When a message contains two blood pressure readings, only the last pair is kept.
+- A correction that contains only the systolic or only the diastolic value creates a separate result. The original blood pressure panel is not updated.
 
 ## FHIR Validation
 

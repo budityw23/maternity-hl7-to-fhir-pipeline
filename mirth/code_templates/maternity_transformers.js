@@ -76,6 +76,7 @@ function mgBuildPatient(msg, correlationId) {
         correlationId: correlationId,
         messageType: 'ADT^A01',
         mrn: ids.mrn,
+        visitNumber: msg['PV1'].length() ? mgText(msg['PV1']['PV1.19']['PV1.19.1']) : '',
         ihi: ids.ihi,
         name: {
             family: mgText(pid['PID.5']['PID.5.1']),
@@ -165,6 +166,8 @@ function mgBuildObservation(msg, correlationId) {
         messageType: 'ORU^R01',
         mrn: ids.mrn,
         visitNumber: mgText(pv1['PV1.19']['PV1.19.1']),
+        messageDatetime: mgText(msg['MSH']['MSH.7']),
+        orderNumber: mgText(obr['OBR.2']['OBR.2.1']) || mgText(obr['OBR.3']['OBR.3.1']),
         orderCode: mgText(obr['OBR.4']['OBR.4.1']),
         orderDisplay: mgText(obr['OBR.4']['OBR.4.2']),
         observations: []
@@ -173,6 +176,7 @@ function mgBuildObservation(msg, correlationId) {
     for each (var obx in msg['OBX']) {
         var raw = mgText(obx['OBX.5']);
         payload.observations.push({
+            subId: mgText(obx['OBX.4']),
             setId: parseInt(mgText(obx['OBX.1']), 10),
             valueType: mgText(obx['OBX.2']),
             code: mgText(obx['OBX.3']['OBX.3.1']),

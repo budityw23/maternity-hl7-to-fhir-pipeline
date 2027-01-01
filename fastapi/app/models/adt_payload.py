@@ -28,6 +28,7 @@ class AdtPayload(BaseModel):
     correlationId: str
     messageType: str = "ADT^A01"
     mrn: str
+    visitNumber: str = ""
     ihi: str = ""
     name: NamePayload
     birthDate: str
