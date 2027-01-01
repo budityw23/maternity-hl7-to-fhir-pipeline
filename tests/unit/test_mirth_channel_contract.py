@@ -23,6 +23,8 @@ import pytest
 from app.models.adt_payload import AdtPayload
 from app.models.orm_payload import OrmPayload
 from app.models.oru_payload import OruPayload
+from app.profiles.eu_profile import build_eu_profile
+from app.transformers.encounter import build_encounter
 from pydantic import ValidationError
 
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
@@ -354,6 +356,8 @@ class TestEuAdtContract:
         model = AdtPayload.model_validate(payload)
 
         assert model.mrn == "MRN-EU-001"
+        assert model.visitNumber == "VN-EU-002"
+        assert all(dx.recordedDate == "20260527093000" for dx in model.diagnoses)
         assert model.ihi == "NHS1234567"
         assert model.name.family == "SMITH"
         assert model.name.given == "EMMA"
@@ -392,6 +396,9 @@ class TestEuOrmContract:
         assert model.attendingDoctor.id == "DR_JONES"
         assert model.serviceCode == "424525001"
         assert model.serviceDisplay == "Antenatal care"
+        assert model.admitDatetime == "20260420100000"
+        encounter = build_encounter(model, "Patient/1", build_eu_profile("uk"))
+        assert encounter.period.start.isoformat() == "2026-04-20T10:00:00+01:00"
 
 
 class TestEuOruContract:
@@ -405,6 +412,10 @@ class TestEuOruContract:
         assert model.mrn == "MRN-EU-001"
         assert model.visitNumber == "VN-EU-001"
         assert len(model.observations) == 5
+        assert model.orderNumber == "ORD-EU-001"
+        for result in model.observations:
+            assert result.status == "F"
+            assert result.observationDatetime == "20260420103000"
 
         codes = [o.code for o in model.observations]
         assert "8480-6" in codes
