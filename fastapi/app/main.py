@@ -194,10 +194,19 @@ async def transform_patient(payload: AdtPayload) -> Any:
             payload.correlationId,
         )
 
+        patient_reference = f"Patient/{patient_id}"
+        encounter_reference = None
+        if payload.visitNumber:
+            encounter_data = _resource_to_json(build_encounter(payload, patient_reference, profile))
+            await _validate_if_enabled(hapi, "Encounter", encounter_data, payload.correlationId)
+            encounter_id = await hapi.create_encounter_if_missing(
+                encounter_data, f"{VISIT_NUMBER_SYSTEM}|{payload.visitNumber}"
+            )
+            encounter_reference = f"Encounter/{encounter_id}"
+
         condition_ids: list[str] = []
         if payload.diagnoses:
-            patient_reference = f"Patient/{patient_id}"
-            conditions = build_conditions(payload, patient_reference, profile)
+            conditions = build_conditions(payload, patient_reference, profile, encounter_reference)
             for condition in conditions:
                 condition_data = _resource_to_json(condition)
                 await _validate_if_enabled(hapi, "Condition", condition_data, payload.correlationId)

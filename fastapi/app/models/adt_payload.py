@@ -1,6 +1,8 @@
 # ruff: noqa: N815
 from pydantic import BaseModel, Field, field_validator
 
+from app.models.orm_payload import LocationPayload, ParticipantPayload
+
 
 class NamePayload(BaseModel):
     family: str
@@ -29,6 +31,10 @@ class AdtPayload(BaseModel):
     messageType: str = "ADT^A01"
     mrn: str
     visitNumber: str = ""
+    patientClass: str = ""
+    admitDatetime: str = ""
+    location: LocationPayload | None = None
+    attendingDoctor: ParticipantPayload | None = None
     ihi: str = ""
     name: NamePayload
     birthDate: str
@@ -42,6 +48,11 @@ class AdtPayload(BaseModel):
     def mrn_must_not_be_empty(cls, value: str) -> str:
         if not value or not value.strip():
             raise ValueError("MRN is required and must not be empty")
+        return value.strip()
+
+    @field_validator("visitNumber")
+    @classmethod
+    def strip_visit_number(cls, value: str) -> str:
         return value.strip()
 
     @field_validator("gender")

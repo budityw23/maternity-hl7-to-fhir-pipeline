@@ -61,8 +61,18 @@ def test_replay_through_mirth(
         hapi, "Patient", 1, identifier=f"http://hospital.local/mrn|{mrn}"
     )
     subject = f"Patient/{patient['id']}"
-    search(hapi, "Encounter", 1, subject=subject)
-    search(hapi, "Condition", conditions, subject=subject)
+    encounters = search(hapi, "Encounter", 2, subject=subject)
+    visits = {
+        identifier["value"]: encounter["id"]
+        for encounter in encounters
+        for identifier in encounter["identifier"]
+        if identifier["system"] == "http://hospital.local/visit-number"
+    }
+    assert set(visits) == {f"A-{run}", f"V-{run}"}
+    admission_id = visits[f"A-{run}"]
+    assert admission_id != visits[f"V-{run}"]
+    for condition in search(hapi, "Condition", conditions, subject=subject):
+        assert condition["encounter"]["reference"] == f"Encounter/{admission_id}"
     search(hapi, "Observation", observations, subject=subject)
 
     if region == "au":

@@ -69,11 +69,14 @@ def build_conditions(
     payload: AdtPayload,
     patient_reference: str,
     profile: ProfileConfig,
+    encounter_reference: str | None = None,
 ) -> list[Condition]:
     """Build Condition resources for all diagnoses in an ADT payload."""
     conditions = []
     for dx in payload.diagnoses:
         condition = build_condition(dx, patient_reference, profile)
+        if encounter_reference:
+            condition.encounter = Reference(reference=encounter_reference)
         if payload.visitNumber or dx.recordedDate:
             source = "visit" if payload.visitNumber else "date"
             parts = [payload.mrn, dx.code, source, payload.visitNumber or dx.recordedDate]

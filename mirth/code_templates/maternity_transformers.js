@@ -67,16 +67,30 @@ function mgMrnAndIhi(pid) {
     return out;
 }
 
-/** ADT^A01 -> AdtPayload (Patient + Condition[]). Uses PID (name/ids/address) and DG1 (diagnoses). */
+/** ADT^A01 -> AdtPayload (Patient, optional admission and diagnoses). */
 function mgBuildPatient(msg, correlationId) {
     var pid = msg['PID'];
+    var pv1 = msg['PV1'];
+    var evn = msg['EVN'];
     var ids = mgMrnAndIhi(pid);
 
     var payload = {
         correlationId: correlationId,
         messageType: 'ADT^A01',
         mrn: ids.mrn,
-        visitNumber: msg['PV1'].length() ? mgText(msg['PV1']['PV1.19']['PV1.19.1']) : '',
+        visitNumber: mgText(pv1['PV1.19']['PV1.19.1']),
+        patientClass: mgText(pv1['PV1.2']),
+        admitDatetime: mgText(pv1['PV1.44']) || mgText(evn['EVN.2']),
+        location: {
+            ward: mgText(pv1['PV1.3']['PV1.3.1']),
+            room: mgText(pv1['PV1.3']['PV1.3.2']),
+            facility: mgText(pv1['PV1.3']['PV1.3.4'])
+        },
+        attendingDoctor: {
+            id: mgText(pv1['PV1.7']['PV1.7.1']),
+            familyName: mgText(pv1['PV1.7']['PV1.7.2']),
+            givenName: mgText(pv1['PV1.7']['PV1.7.3'])
+        },
         ihi: ids.ihi,
         name: {
             family: mgText(pid['PID.5']['PID.5.1']),
