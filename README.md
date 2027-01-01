@@ -313,11 +313,18 @@ curl -s "http://localhost:8081/fhir/Observation?code=85354-9"
 
 ## Error Handling
 
-- **Validation errors** -> `422` with RFC 7807 `application/problem+json` body
-- **HAPI FHIR errors** -> `502` with problem+json + dead-letter file
-- **Unhandled errors** -> `500` with problem+json
-- Dead-letter files are saved to `./deadletter/` with correlation ID prefixes
-- INFO logs contain identifiers and correlation IDs, not names or dates of birth
+The Patient, Encounter and Observation ingestion endpoints return RFC 7807 `application/problem+json` errors.
+
+- **Request model validation failures** and **invalid message values detected while building a Patient, Encounter, Condition or Observation** return `422 Validation Error` and write a dead-letter file. For resource construction failures, the file contains the original JSON payload and correlation ID. The response identifies the resource type without exposing the invalid value.
+- **Missing patients on ORM or ORU requests** and **profile checks reporting error or fatal issues** return `422` without a dead-letter file.
+- **HAPI HTTP errors handled as gateway failures** return `502` and write a dead-letter file.
+- **Unexpected server errors**, including malformed JSON in a successful patient lookup response, return `500` without a dead-letter file.
+
+Dead-letter files default to `./deadletter/` (override with `DEADLETTER_DIR`). Filenames include a UTC timestamp and a unique suffix. Up to eight characters of the correlation ID appear in the filename, with unsafe characters replaced by underscores. If the submitted ID is blank, resource construction errors use the request correlation ID.
+
+INFO logs contain identifiers and correlation IDs, not names or dates of birth.
+
+ADT saves the Patient before building the Encounter and Conditions. A later validation failure leaves earlier saves in place. Resend the corrected message with the same MRN and visit number to reuse those records.
 
 ## Testing
 
@@ -362,7 +369,7 @@ FHIR data is kept in the `hapi-data` volume and survives restarts. `reset.sh` de
 
 E2E tests auto-skip when the Docker stack is not running, so `pytest tests/` remains safe to run without Docker.
 
-**Test suite** · 361 tests. The 338 unit and integration tests cover 94.43% of application lines. The other 23 tests require the live Docker stack.
+**Test suite** · 379 tests. The 356 unit and integration tests cover 95.04% of application lines. The other 23 tests require the live Docker stack.
 
 ## Project Structure
 

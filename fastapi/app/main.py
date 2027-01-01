@@ -6,7 +6,8 @@ from datetime import datetime
 from typing import Any, cast
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from app.clients.encounter_resolver import resolve_encounter_id
 from app.clients.fhir_query import get_patient_resources
@@ -14,7 +15,7 @@ from app.clients.hapi_client import HapiClient
 from app.clients.patient_resolver import resolve_patient_id
 from app.config import settings
 from app.errors import problem_response, register_error_handlers, write_deadletter
-from app.logging_setup import setup_logging
+from app.logging_setup import correlation_id_var, setup_logging
 from app.middleware import CorrelationIdMiddleware
 from app.models.adt_payload import AdtPayload
 from app.models.consent_payload import ConsentPayload
@@ -78,6 +79,22 @@ def _payload_to_json(payload: Any) -> dict[str, Any]:
     if hasattr(payload, "model_dump"):
         return cast("dict[str, Any]", payload.model_dump(mode="json"))
     return cast("dict[str, Any]", payload.dict())
+
+
+async def _build_problem(
+    request: Request, correlation_id: str, resource_type: str
+) -> JSONResponse:
+    # Exception text can include patient data. Keep input values in the dead letter only.
+    if not correlation_id.strip():
+        correlation_id = correlation_id_var.get()
+    detail = f"Message values cannot form a valid FHIR {resource_type}."
+    logging.getLogger("app.fhir").warning("%s correlationId=%s", detail, correlation_id)
+    write_deadletter(
+        payload=await request.json(), error_detail=detail, correlation_id=correlation_id
+    )
+    return problem_response(
+        status=422, title="Validation Error", detail=detail, correlation_id=correlation_id
+    )
 
 
 def _hapi_problem(exc: httpx.HTTPError, correlation_id: str, payload: Any) -> Any:
@@ -169,7 +186,7 @@ async def _save_result(
 
 
 @app.post("/fhir/Patient")
-async def transform_patient(payload: AdtPayload) -> Any:
+async def transform_patient(payload: AdtPayload, request: Request) -> Any:
     logger = logging.getLogger("app.fhir.patient")
     logger.info(
         "Processing ADT^A01 for MRN=%s correlationId=%s",
@@ -179,7 +196,10 @@ async def transform_patient(payload: AdtPayload) -> Any:
 
     try:
         profile = get_profile()
-        patient = build_patient(payload, profile)
+        try:
+            patient = build_patient(payload, profile)
+        except ValueError:
+            return await _build_problem(request, payload.correlationId, "Patient")
         patient_data = _resource_to_json(patient)
 
         hapi = HapiClient(app.state.http_client)
@@ -197,7 +217,11 @@ async def transform_patient(payload: AdtPayload) -> Any:
         patient_reference = f"Patient/{patient_id}"
         encounter_reference = None
         if payload.visitNumber:
-            encounter_data = _resource_to_json(build_encounter(payload, patient_reference, profile))
+            try:
+                encounter = build_encounter(payload, patient_reference, profile)
+            except ValueError:
+                return await _build_problem(request, payload.correlationId, "Encounter")
+            encounter_data = _resource_to_json(encounter)
             await _validate_if_enabled(hapi, "Encounter", encounter_data, payload.correlationId)
             encounter_id = await hapi.create_encounter_if_missing(
                 encounter_data, f"{VISIT_NUMBER_SYSTEM}|{payload.visitNumber}"
@@ -206,7 +230,10 @@ async def transform_patient(payload: AdtPayload) -> Any:
 
         condition_ids: list[str] = []
         if payload.diagnoses:
-            conditions = build_conditions(payload, patient_reference, profile, encounter_reference)
+            try:
+                conditions = build_conditions(payload, patient_reference, profile, encounter_reference)
+            except ValueError:
+                return await _build_problem(request, payload.correlationId, "Condition")
             for condition in conditions:
                 condition_data = _resource_to_json(condition)
                 await _validate_if_enabled(hapi, "Condition", condition_data, payload.correlationId)
@@ -222,7 +249,7 @@ async def transform_patient(payload: AdtPayload) -> Any:
 
 
 @app.post("/fhir/Encounter")
-async def transform_encounter(payload: OrmPayload) -> Any:
+async def transform_encounter(payload: OrmPayload, request: Request) -> Any:
     logger = logging.getLogger("app.fhir.encounter")
     logger.info(
         "Processing ORM^O01 for MRN=%s visitNumber=%s correlationId=%s",
@@ -241,7 +268,10 @@ async def transform_encounter(payload: OrmPayload) -> Any:
 
         profile = get_profile()
         patient_reference = f"Patient/{patient_id}"
-        encounter = build_encounter(payload, patient_reference, profile)
+        try:
+            encounter = build_encounter(payload, patient_reference, profile)
+        except ValueError:
+            return await _build_problem(request, payload.correlationId, "Encounter")
         encounter_data = _resource_to_json(encounter)
 
         hapi = HapiClient(app.state.http_client)
@@ -265,7 +295,7 @@ async def transform_encounter(payload: OrmPayload) -> Any:
 
 
 @app.post("/fhir/Observation/bundle")
-async def transform_observations(payload: OruPayload) -> Any:
+async def transform_observations(payload: OruPayload, request: Request) -> Any:
     logger = logging.getLogger("app.fhir.observation")
     logger.info(
         "Processing ORU^R01 for MRN=%s visitNumber=%s correlationId=%s",
@@ -292,9 +322,12 @@ async def transform_observations(payload: OruPayload) -> Any:
                 encounter_reference = f"Encounter/{encounter_id}"
 
         profile = get_profile()
-        observations = build_observations(
-            payload, patient_reference, encounter_reference, profile
-        )
+        try:
+            observations = build_observations(
+                payload, patient_reference, encounter_reference, profile
+            )
+        except ValueError:
+            return await _build_problem(request, payload.correlationId, "Observation")
 
         hapi = HapiClient(app.state.http_client)
         await hapi.ensure_profiles(profile)
