@@ -9,6 +9,7 @@ from fhir.resources.R4B.narrative import Narrative
 from fhir.resources.R4B.period import Period
 from fhir.resources.R4B.reference import Reference
 
+from app.models.adt_payload import AdtPayload
 from app.models.orm_payload import OrmPayload
 from app.profiles.base import ProfileConfig
 from app.valuesets.hl7_to_fhir_encounter import map_encounter_status, map_patient_class
@@ -34,64 +35,62 @@ def _hl7_datetime_to_iso(hl7_dt: str, timezone_offset: str) -> str:
 
 
 def build_encounter(
-    payload: OrmPayload,
+    payload: OrmPayload | AdtPayload,
     patient_reference: str,
     profile: ProfileConfig,
 ) -> Encounter:
-    period_kwargs: dict[str, str] = {
-        "start": _hl7_datetime_to_iso(payload.admitDatetime, profile.timezone_offset),
-    }
-    if payload.dischargeDatetime:
-        period_kwargs["end"] = _hl7_datetime_to_iso(
-            payload.dischargeDatetime, profile.timezone_offset
-        )
+    period_kwargs = {}
+    if payload.admitDatetime:
+        period_kwargs["start"] = _hl7_datetime_to_iso(payload.admitDatetime, profile.timezone_offset)
 
-    if payload.serviceCode:
+    status = "in-progress"
+    service_type = None
+    if isinstance(payload, OrmPayload):
+        status = map_encounter_status(payload.orderControl)
+        if payload.dischargeDatetime:
+            period_kwargs["end"] = _hl7_datetime_to_iso(payload.dischargeDatetime, profile.timezone_offset)
         service_type = CodeableConcept(
             coding=[
                 Coding(
                     system=SNOMED_SYSTEM,
-                    code=payload.serviceCode,
-                    display=payload.serviceDisplay or payload.serviceCode,
-                )
-            ]
-        )
-    else:
-        service_type = CodeableConcept(
-            coding=[
-                Coding(
-                    system=SNOMED_SYSTEM,
-                    code=ANTENATAL_CARE_CODE,
-                    display=ANTENATAL_CARE_DISPLAY,
+                    code=payload.serviceCode or ANTENATAL_CARE_CODE,
+                    display=(payload.serviceDisplay or payload.serviceCode)
+                    if payload.serviceCode
+                    else ANTENATAL_CARE_DISPLAY,
                 )
             ]
         )
 
-    location_entry = {
-        "location": {
-            "display": payload.location.ward,
-        }
-    }
-    if payload.location.room:
-        location_entry["location"]["identifier"] = {"value": payload.location.room}
+    location = None
+    if payload.location and payload.location.ward:
+        ward = Reference(display=payload.location.ward)
+        if payload.location.room:
+            ward.identifier = Identifier(value=payload.location.room)
+        location = [{"location": ward}]
 
-    participant_entry = {
-        "type": [
+    participant = None
+    doctor = payload.attendingDoctor
+    if doctor and (doctor.id or doctor.familyName or doctor.givenName):
+        name = ", ".join(part for part in (doctor.familyName, doctor.givenName) if part)
+        participant = [
             {
-                "coding": [
+                "type": [
                     {
-                        "system": PARTICIPATION_TYPE_SYSTEM,
-                        "code": "ATND",
-                        "display": "attender",
+                        "coding": [
+                            {
+                                "system": PARTICIPATION_TYPE_SYSTEM,
+                                "code": "ATND",
+                                "display": "attender",
+                            }
+                        ]
                     }
-                ]
+                ],
+                "individual": Reference(
+                    identifier=Identifier(value=doctor.id) if doctor.id else None,
+                    display=name or None,
+                ),
             }
-        ],
-        "individual": {
-            "identifier": {"value": payload.attendingDoctor.id},
-            "display": f"{payload.attendingDoctor.familyName}, {payload.attendingDoctor.givenName}",
-        },
-    }
+        ]
 
     encounter = Encounter(
         meta=Meta(profile=[profile.encounter_profile_url]),
@@ -99,14 +98,14 @@ def build_encounter(
             status="generated",
             div=f'<div xmlns="http://www.w3.org/1999/xhtml">Encounter {payload.visitNumber}</div>',
         ),
-        status=map_encounter_status(payload.orderControl),
+        status=status,
         identifier=[Identifier(system=VISIT_NUMBER_SYSTEM, value=payload.visitNumber)],
         class_fhir=map_patient_class(payload.patientClass),
         serviceType=service_type,
         subject=Reference(reference=patient_reference),
-        participant=[participant_entry],
-        period=Period(**period_kwargs),
-        location=[location_entry],
+        participant=participant,
+        period=Period(**period_kwargs) if period_kwargs else None,
+        location=location,
     )
 
     return encounter

@@ -17,12 +17,15 @@ so the transformer must drill to the ``.1`` subcomponent). That behaviour is ver
 by the live MLLP smoke test documented in ``mirth/README.md``.
 """
 
+import json
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 from app.models.adt_payload import AdtPayload
 from app.models.orm_payload import OrmPayload
 from app.models.oru_payload import OruPayload
+from app.profiles.au_profile import AU_PROFILE
 from app.profiles.eu_profile import build_eu_profile
 from app.transformers.encounter import build_encounter
 from pydantic import ValidationError
@@ -111,6 +114,10 @@ def build_patient_payload(segments: list[list[str]], correlation_id: str) -> dic
         elif id_type in national_types and not ihi:
             ihi = _comp(rep, 1)
 
+    pv1 = _first_segment(segments, "PV1")
+    evn = _first_segment(segments, "EVN")
+    loc = _field(pv1, 3)
+    doc = _field(pv1, 7)
     name = _field(pid, 5)
     addr = _field(pid, 11)
     phone_reps = _reps(_field(pid, 13))
@@ -131,7 +138,19 @@ def build_patient_payload(segments: list[list[str]], correlation_id: str) -> dic
         "correlationId": correlation_id,
         "messageType": "ADT^A01",
         "mrn": mrn,
-        "visitNumber": _comp(_field(_first_segment(segments, "PV1"), 19), 1),
+        "visitNumber": _comp(_field(pv1, 19), 1),
+        "patientClass": _field(pv1, 2),
+        "admitDatetime": _field(pv1, 44) or _field(evn, 2),
+        "location": {
+            "ward": _comp(loc, 1),
+            "room": _comp(loc, 2),
+            "facility": _comp(loc, 4),
+        },
+        "attendingDoctor": {
+            "id": _comp(doc, 1),
+            "familyName": _comp(doc, 2),
+            "givenName": _comp(doc, 3),
+        },
         "ihi": ihi,
         "name": {
             "family": _decode_hl7_escapes(_comp(name, 1)),
@@ -496,3 +515,74 @@ def test_adt_visit_optional():
     assert build_patient_payload(segments, "test-visit")["visitNumber"] == "VN00001"
     without_visit = [s for s in segments if s[0] != "PV1"]
     assert build_patient_payload(without_visit, "test-no-visit")["visitNumber"] == ""
+
+
+@pytest.mark.parametrize("region", ["au", "eu"])
+def test_adt_admission_mapping(region):
+    loader = _load if region == "au" else _load_eu
+    segments = loader("adt_a01_normal_delivery.hl7")
+    profile = AU_PROFILE if region == "au" else build_eu_profile("uk")
+    if region == "au":
+        _first_segment(segments, "EVN")[2] = "20260527080000"
+    fixture = SAMPLES.parent / "tests/fixtures/adt_a01_payload.json"
+    expected = json.loads(fixture.read_text())
+    payload = build_patient_payload(segments, expected["correlationId"])
+    model = AdtPayload.model_validate(payload)
+    encounter = json.loads(
+        build_encounter(model, "Patient/1", profile).json(exclude_none=True)
+    )
+    assert encounter["meta"]["profile"] == [profile.encounter_profile_url]
+    assert encounter["class"]["code"] == "IMP"
+    assert (
+        encounter["period"]["start"] == "2026-05-27T09:30:00" + profile.timezone_offset
+    )
+    assert encounter["location"][0]["location"]["display"] == model.location.ward
+    assert (
+        encounter["location"][0]["location"]["identifier"]["value"]
+        == model.location.room
+    )
+    if region == "au":
+        assert payload == expected
+        assert (
+            encounter["participant"][0]["individual"]["identifier"]["value"]
+            == "DR_SMITH"
+        )
+    else:
+        assert model.visitNumber == "VN-EU-002"
+        assert payload["location"] == {
+            "ward": "MATERNITY_WARD",
+            "room": "MW-01",
+            "facility": "ST_THOMAS",
+        }
+        assert "participant" not in encounter
+
+
+def test_mirth_admission_time_fallback():
+    # The sample tests exercise the Python mapping. Check both Mirth copies too.
+    mirth = SAMPLES.parent / "mirth"
+    template = (mirth / "code_templates/maternity_transformers.js").read_text()
+    channel = ET.parse(mirth / "channels/Maternity_Inbound.xml")
+    for source in (template, "".join(channel.getroot().itertext())):
+        patient = source.split("function mgBuildPatient(", 1)[1].split("\n}", 1)[0]
+        assert "var evn = msg['EVN'];" in patient
+        assert "admitDatetime: mgText(pv1['PV1.44']) || mgText(evn['EVN.2'])," in patient
+
+
+def test_admission_missing_pv1_and_evn():
+    segments = _load("adt_a01_normal_delivery.hl7")
+    payload = build_patient_payload(
+        [s for s in segments if s[0] not in {"PV1", "EVN"}], "missing"
+    )
+    assert (
+        payload["visitNumber"]
+        == payload["patientClass"]
+        == payload["admitDatetime"]
+        == ""
+    )
+    assert not any(payload["location"].values())
+    assert not any(payload["attendingDoctor"].values())
+    payload["visitNumber"] = "VN-only"
+    encounter = build_encounter(
+        AdtPayload.model_validate(payload), "Patient/1", AU_PROFILE
+    )
+    assert encounter.period is encounter.location is encounter.participant is None

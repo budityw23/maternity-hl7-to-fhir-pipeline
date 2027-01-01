@@ -37,14 +37,14 @@ class FakeHapi:
             raise AssertionError(unexpected)
         resource_type = endpoint[1]
         if method == "POST" and not url.query:
-            return self._save(request, resource_type, str(uuid4()))
-
-        params = url.params.multi_items()
-        if (
-            method not in {"GET", "PUT"}
-            or len(params) != 1
-            or params[0][0] != "identifier"
-        ):
+            if "If-None-Exist" not in request.headers:
+                return self._save(request, resource_type, str(uuid4()))
+            params = httpx.QueryParams(request.headers["If-None-Exist"]).multi_items()
+        elif method in {"GET", "PUT"}:
+            params = url.params.multi_items()
+        else:
+            raise AssertionError(unexpected)
+        if len(params) != 1 or params[0][0] != "identifier":
             raise AssertionError(unexpected)
         system, _, value = params[0][1].partition("|")
         if not system or not value:
@@ -70,5 +70,7 @@ class FakeHapi:
             )
         if len(matches) > 1:
             return httpx.Response(412)
+        if method == "POST" and matches:
+            return httpx.Response(200, json=matches[0])
         resource_id = matches[0]["id"] if matches else str(uuid4())
         return self._save(request, resource_type, resource_id)

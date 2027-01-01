@@ -8,7 +8,9 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_asyncio
+from app.config import settings
 from app.main import app
+from app.transformers.ips_composition import build_ips_bundle
 
 from .fake_hapi import FakeHapi
 
@@ -78,7 +80,7 @@ async def test_resent_adt_keeps_one_patient(pipeline):
 async def test_resent_orm_keeps_one_encounter(pipeline):
     client, hapi = pipeline
     await send(client, ORM)
-    assert hapi.count("Encounter") == 1
+    assert hapi.count("Encounter") == 2
 
 
 def weight(hapi):
@@ -261,3 +263,153 @@ async def test_visit_number_cannot_collide_with_date(empty_pipeline):
     del payload["visitNumber"]
     await send(client, ADT, payload)
     assert hapi.count("Condition") == 2
+
+
+@pytest.mark.asyncio
+async def test_replayed_admission_links_all_diagnoses(empty_pipeline):
+    client, hapi = empty_pipeline
+    payload = load(ADT)
+    payload["diagnoses"].append({"code": "O48", "display": "Late pregnancy"})
+    for _ in range(2):
+        await send(client, ADT, payload)
+    (visit,) = hapi.resources["Encounter"].values()
+    assert visit["status"] == "in-progress"
+    assert "serviceType" not in visit
+    assert hapi.count("Condition") == 2
+    for condition in hapi.resources["Condition"].values():
+        assert condition["encounter"]["reference"] == f"Encounter/{visit['id']}"
+        if condition["code"]["coding"][0]["code"] == "O80":
+            assert (
+                condition["identifier"][0]["value"]
+                == "c4c5dd29-c7d3-5ca3-8f3f-9a3a6397c69b"
+            )
+
+
+@pytest.mark.asyncio
+async def test_adt_preserves_existing_orm_visit(empty_pipeline):
+    client, hapi = empty_pipeline
+    await send(client, ADT, dict(load(ADT), visitNumber="", diagnoses=[]))
+    await send(client, ORM)
+    (visit,) = hapi.resources["Encounter"].values()
+    original = json.dumps(visit)
+    await send(client, ADT, dict(load(ADT), visitNumber=load(ORM)["visitNumber"]))
+    (stored,) = hapi.resources["Encounter"].values()
+    assert json.dumps(stored) == original
+    (condition,) = hapi.resources["Condition"].values()
+    assert condition["encounter"]["reference"] == f"Encounter/{visit['id']}"
+
+
+@pytest.mark.asyncio
+async def test_adt_without_visit(empty_pipeline):
+    client, hapi = empty_pipeline
+    await send(client, ADT, dict(load(ADT), visitNumber=""))
+    assert hapi.count("Encounter") == 0
+    (condition,) = hapi.resources["Condition"].values()
+    assert "encounter" not in condition
+
+
+@pytest.mark.asyncio
+async def test_adt_without_diagnoses_validates_visit(empty_pipeline, monkeypatch):
+    client, hapi = empty_pipeline
+    monkeypatch.setattr(settings, "validate_before_persist", True)
+    validated = []
+
+    def validate(request):
+        if request.url.path.endswith("/$validate"):
+            resource = json.loads(request.content)
+            assert hapi.count(resource["resourceType"]) == 0
+            validated.append(resource["resourceType"])
+            return httpx.Response(200, json={"issue": []})
+        return hapi.handle(request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(validate)) as server:
+        with monkeypatch.context() as patch:
+            patch.setattr(app.state, "http_client", server)
+            await send(client, ADT, dict(load(ADT), diagnoses=[]))
+    assert validated == ["Patient", "Encounter"]
+    assert hapi.count("Encounter") == 1
+    assert hapi.count("Condition") == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("matches", [0, 1, 2])
+async def test_bodyless_admission_response(
+    empty_pipeline, monkeypatch, tmp_path, matches
+):
+    client, hapi = empty_pipeline
+    monkeypatch.setenv("DEADLETTER_DIR", str(tmp_path))
+    visit = "VN+1&2"
+    system = "http://hospital.local/visit-number"
+    for index in range(matches):
+        key = str(12 + index)
+        hapi.resources["Encounter"][key] = {
+            "resourceType": "Encounter",
+            "id": key,
+            "identifier": [{"system": system, "value": visit}],
+        }
+
+    def bodyless(request):
+        if request.url.path == "/fhir/Encounter":
+            if request.method == "POST":
+                assert hapi.count("Patient") == 1
+                assert request.headers["If-None-Exist"] == (
+                    "identifier=http%3A%2F%2Fhospital.local%2Fvisit-number%7CVN%2B1%262"
+                )
+                return httpx.Response(
+                    200, headers={"Location": "/fhir/Encounter/12/_history/1"}
+                )
+            assert request.method == "GET"
+            assert request.headers["Cache-Control"] == "no-cache"
+            assert request.url.params["identifier"] == f"{system}|{visit}"
+        return hapi.handle(request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(bodyless)) as server:
+        with monkeypatch.context() as patch:
+            patch.setattr(app.state, "http_client", server)
+            response = await client.post(
+                ADT[0], json=dict(load(ADT), visitNumber=visit)
+            )
+    if matches == 1:
+        assert response.status_code == 200
+        (condition,) = hapi.resources["Condition"].values()
+        assert condition["encounter"]["reference"] == "Encounter/12"
+    else:
+        assert response.status_code == 502
+        assert list(tmp_path.glob("*.json"))
+        assert hapi.count("Condition") == 0
+
+
+@pytest.mark.asyncio
+async def test_ips_contains_admission_and_clinic(pipeline):
+    _, hapi = pipeline
+    (patient,) = hapi.resources["Patient"].values()
+    bundle = build_ips_bundle(
+        patient,
+        list(hapi.resources["Condition"].values()),
+        list(hapi.resources["Observation"].values()),
+        list(hapi.resources["Encounter"].values()),
+    )
+    visits = [
+        entry["resource"]
+        for entry in bundle["entry"]
+        if entry["resource"]["resourceType"] == "Encounter"
+    ]
+    assert {v["identifier"][0]["value"] for v in visits} == {"VN00001", "VN00012"}
+
+
+def test_fake_hapi_conditional_post():
+    hapi = FakeHapi()
+    url = "http://test/fhir/Encounter"
+    resource = {"identifier": [{"system": "urn:test", "value": "visit"}]}
+    headers = {"If-None-Exist": "identifier=urn%3Atest%7Cvisit"}
+    with httpx.Client(transport=httpx.MockTransport(hapi.handle)) as client:
+        created = client.post(url, headers=headers, json=resource)
+        assert created.status_code == 201
+        existing = client.post(
+            url, headers=headers, json=dict(resource, status="finished")
+        )
+        assert existing.status_code == 200
+        assert existing.json() == created.json()
+        assert client.post(url, json=resource).status_code == 201
+        assert client.post(url, headers=headers, json=resource).status_code == 412
+        assert hapi.count("Encounter") == 2

@@ -3,6 +3,18 @@
     "messageType": "ADT^A01",
     "mrn": "1234567",
     "visitNumber": "VN00001",
+    "patientClass": "I",
+    "admitDatetime": "20260527093000",
+    "location": {
+        "ward": "MAT_WARD",
+        "room": "301",
+        "facility": "RPA"
+    },
+    "attendingDoctor": {
+        "id": "DR_SMITH",
+        "familyName": "SMITH",
+        "givenName": "SARAH"
+    },
     "ihi": "8003608166690503",
     "name": {
         "family": "TEST",

@@ -1,6 +1,8 @@
 # ruff: noqa: N815
 from pydantic import BaseModel, Field, field_validator
 
+from app.models.orm_payload import LocationPayload, ParticipantPayload
+
 
 class NamePayload(BaseModel):
     family: str
@@ -29,6 +31,10 @@ class AdtPayload(BaseModel):
     messageType: str = "ADT^A01"
     mrn: str
     visitNumber: str = ""
+    patientClass: str = ""
+    admitDatetime: str = ""
+    location: LocationPayload | None = None
+    attendingDoctor: ParticipantPayload | None = None
     ihi: str = ""
     name: NamePayload
     birthDate: str

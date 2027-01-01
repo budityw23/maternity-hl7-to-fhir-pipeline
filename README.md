@@ -115,7 +115,7 @@ Hospital HIS -> MLLP (port 6661) -> Mirth Connect -> HTTP POST -> FastAPI -> HAP
 
 | HL7 Message | Trigger | FHIR Resources | Key Segments |
 |---|---|---|---|
-| `ADT^A01` | Patient admission | Patient + Condition(s) | PID, DG1 |
+| `ADT^A01` | Patient admission | Patient + admission Encounter (with visit number) + Condition(s) | PID, PV1, EVN, DG1 |
 | `ORM^O01` | Order placement | Encounter | PV1, ORC, OBR |
 | `ORU^R01` | Observation result | Observation(s) | OBX, OBR |
 
@@ -304,7 +304,7 @@ curl -s "http://localhost:8081/fhir/Observation?code=85354-9"
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/health` | Health check (FastAPI + HAPI status) |
-| `POST` | `/fhir/Patient` | ADT flat JSON -> Patient + Condition(s) |
+| `POST` | `/fhir/Patient` | ADT flat JSON -> Patient + optional admission Encounter + Condition(s) |
 | `POST` | `/fhir/Encounter` | ORM flat JSON -> Encounter |
 | `POST` | `/fhir/Observation/bundle` | ORU observations -> Observation(s) with BP merge |
 | `POST` | `/fhir/IPS` | Generate International Patient Summary Bundle |
@@ -360,7 +360,7 @@ python -m pytest tests/e2e/test_eu_pipeline.py -v
 
 E2E tests auto-skip when the Docker stack is not running, so `pytest tests/` remains safe to run without Docker.
 
-**Test suite** · 303 tests. The 280 unit and integration tests cover 93.41% of application lines. The other 23 tests require the live Docker stack.
+**Test suite** · 316 tests. The 293 unit and integration tests cover 94.13% of application lines. The other 23 tests require the live Docker stack.
 
 ## Project Structure
 
@@ -411,8 +411,8 @@ maternity-hl7-to-fhir/
 |   |-- reset.sh                    # Full reset
 |   `-- demo.sh                     # Walkthrough demo
 |-- tests/
-|   |-- unit/                       # 216 unit tests
-|   `-- integration/                # 31 integration tests
+|   |-- unit/                       # 234 unit tests
+|   `-- integration/                # 59 integration tests
 |-- deadletter/                     # Failed message store (gitignored)
 |-- logs/                           # Runtime logs (gitignored)
 `-- .github/workflows/ci.yml        # CI: lint + type check + test
@@ -432,7 +432,7 @@ maternity-hl7-to-fhir/
 
 | Decision | Rationale |
 |---|---|
-| Conditional PUT for idempotency | Patient, Encounter, Observation and Condition use conditional PUT when a stable identifier is available. For a matching Observation, an older message is ignored when both issue times are known. |
+| Idempotent writes | ADT uses conditional POST to preserve an existing Encounter and links each Condition to that visit. Without a visit number, ADT omits the Encounter and link. Patient, ORM Encounter, Observation and Condition use conditional PUT when a stable identifier is available. For a matching Observation, an older message is ignored when both issue times are known. |
 | Explicit FHIR model construction | Resources pass `fhir.resources` Pydantic validation before HAPI submission |
 | BP panel merging | Consecutive systolic/diastolic OBX values become a single BP Observation |
 | RFC 7807 error responses | Standard `problem+json` bodies make failures predictable for upstream systems |
