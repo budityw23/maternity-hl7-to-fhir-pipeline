@@ -1,3 +1,7 @@
+spring:
+  datasource:
+    # Keep the data in the hapi-data volume. The image default is in memory.
+    url: jdbc:h2:file:/data/hapi/h2
 hapi:
   fhir:
     fhir_version: R4
