@@ -48,7 +48,7 @@ class HapiClient:
         url = f"{self._base}/{resource_type}"
         headers = {
             "Content-Type": "application/fhir+json",
-            "If-None-Exist": f"identifier={identifier_query}",
+            "If-None-Exist": urlencode({"identifier": identifier_query}),
         }
 
         response = await self._client.put(

@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import AsyncIterator
+from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -447,3 +448,143 @@ async def test_issued_order_across_offsets(empty_pipeline, newer_first):
     assert hapi.count("Observation") == 3
     assert weight(hapi)["id"] == original_id
     assert weight(hapi)["valueQuantity"]["value"] == 69.5
+
+
+@pytest.mark.asyncio
+class TestResourceValidation:
+    """SYNTHETIC — NOT REAL PATIENT DATA."""
+
+    @pytest.fixture(autouse=True)
+    def deadletter_dir(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("DEADLETTER_DIR", str(tmp_path))
+
+    @staticmethod
+    def assert_rejected(response, payload, tmp_path):
+        assert response.status_code == 422
+        assert response.headers["content-type"] == "application/problem+json"
+        assert response.json()["title"] == "Validation Error"
+        assert response.json()["correlationId"] == payload["correlationId"]
+        (path,) = tmp_path.iterdir()
+        record = json.loads(path.read_text())
+        assert record["payload"] == payload
+        assert record["correlationId"] == payload["correlationId"]
+
+    @pytest.mark.parametrize("bad_time", ["20260527253000", "20260527093000+1401"])
+    @pytest.mark.parametrize("field", ["admitDatetime", "recordedDate"])
+    async def test_corrected_adt(self, empty_pipeline, tmp_path, field, bad_time):
+        client, hapi = empty_pipeline
+        payload = load(ADT)
+        target = payload if field == "admitDatetime" else payload["diagnoses"][0]
+        target[field] = bad_time
+        response = await client.post(ADT[0], json=payload)
+        self.assert_rejected(response, payload, tmp_path)
+        assert hapi.count("Patient") == 1
+        assert hapi.count("Encounter") == (1 if field == "recordedDate" else 0)
+        assert hapi.count("Condition") == 0
+
+        await send(client, ADT)
+        await send(client, ADT)
+        assert hapi.count("Patient") == 1
+        assert hapi.count("Encounter") == 1
+        assert hapi.count("Condition") == 1
+
+    @pytest.mark.parametrize("bad_time", ["20260420253000", "20260420103000+1401"])
+    @pytest.mark.parametrize(
+        "message,field",
+        [
+            (ORM, "admitDatetime"),
+            (ORM, "dischargeDatetime"),
+            (ORU, "observationDatetime"),
+            (ORU, "messageDatetime"),
+        ],
+    )
+    async def test_no_writes(
+        self, empty_pipeline, tmp_path, caplog, message, field, bad_time
+    ):
+        client, hapi = empty_pipeline
+        await send(client, ADT)
+        before = deepcopy(hapi.resources)
+        caplog.clear()
+        payload = load(message)
+        target = (
+            payload["observations"][-1] if field == "observationDatetime" else payload
+        )
+        target[field] = bad_time
+        response = await client.post(message[0], json=payload)
+        self.assert_rejected(response, payload, tmp_path)
+        assert hapi.resources == before
+        assert bad_time not in response.text
+        assert bad_time not in caplog.text
+
+    async def test_private_birth_date(self, empty_pipeline, tmp_path, caplog):
+        client, hapi = empty_pipeline
+        payload = dict(load(ADT), birthDate="19920231")
+        caplog.set_level("INFO")
+        response = await client.post(ADT[0], json=payload)
+        self.assert_rejected(response, payload, tmp_path)
+        for value in ("19920231", "1992-02-31"):
+            assert value not in response.text
+            assert value not in caplog.text
+        assert hapi.count("Patient") == 0
+
+    async def test_invalid_hapi_json(self, empty_pipeline, tmp_path, monkeypatch):
+        _, hapi = empty_pipeline
+
+        async def invalid_json(*args, **kwargs):
+            return httpx.Response(200, text="invalid JSON")
+
+        monkeypatch.setattr(app.state.http_client, "get", invalid_json)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+            base_url="http://test",
+        ) as client:
+            response = await client.post(ORM[0], json=load(ORM))
+        assert response.status_code == 500
+        assert not list(tmp_path.iterdir())
+        assert hapi.count("Encounter") == 0
+
+    async def test_unicode_identifier_before_bad_admission(self, empty_pipeline, tmp_path):
+        client, hapi = empty_pipeline
+        payload = dict(load(ADT), mrn="SYNTHÉTIQUE-42", admitDatetime="20270229000000")
+        response = await client.post(ADT[0], json=payload)
+        self.assert_rejected(response, payload, tmp_path)
+        assert hapi.count("Patient") == 1
+        payload["admitDatetime"] = "20270228000000"
+        await send(client, ADT, payload)
+        assert hapi.count("Patient") == 1
+        assert hapi.count("Encounter") == 1
+
+    async def test_empty_correlation_id_uses_request_id(self, empty_pipeline, tmp_path):
+        client, _ = empty_pipeline
+        payload = dict(load(ADT), correlationId="", birthDate="19891131")
+        response = await client.post(ADT[0], json=payload)
+        assert response.status_code == 422
+        assert response.json()["correlationId"] == response.headers["X-Correlation-ID"]
+        (path,) = tmp_path.iterdir()
+        record = json.loads(path.read_text())
+        assert record["correlationId"] == response.headers["X-Correlation-ID"]
+        assert record["payload"] == payload
+
+    @pytest.mark.parametrize("prefix", ["synthetic", "syn/id"])
+    async def test_distinct_dead_letters(self, empty_pipeline, tmp_path, prefix, monkeypatch):
+        client, _ = empty_pipeline
+        monkeypatch.setattr("app.errors.datetime", FrozenTime)
+        payloads = [
+            dict(load(ADT), correlationId=f"{prefix}-{i}", birthDate="19891131")
+            for i in range(2)
+        ]
+        for payload in payloads:
+            response = await client.post(ADT[0], json=payload)
+            assert response.status_code == 422
+            assert response.json()["correlationId"] == payload["correlationId"]
+        records = [json.loads(path.read_text()) for path in tmp_path.iterdir()]
+        assert len(records) == 2
+        assert {r["correlationId"]: r["payload"] for r in records} == {
+            p["correlationId"]: p for p in payloads
+        }
+
+
+class FrozenTime:
+    @staticmethod
+    def now(tz):
+        return datetime(2026, 5, 27, tzinfo=tz)

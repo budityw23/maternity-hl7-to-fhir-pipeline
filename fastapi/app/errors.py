@@ -1,8 +1,10 @@
 import json
 import logging
 import os
+import re
 from datetime import UTC, datetime
 from typing import Any
+from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -51,8 +53,9 @@ def write_deadletter(
         deadletter_dir = os.environ.get("DEADLETTER_DIR", DEFAULT_DEADLETTER_DIR)
         os.makedirs(deadletter_dir, exist_ok=True)
         timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-        corr_suffix = f"_{correlation_id[:8]}" if correlation_id else ""
-        filename = f"{timestamp}{corr_suffix}.json"
+        prefix = re.sub(r"[^A-Za-z0-9_-]", "_", (correlation_id or "")[:8])
+        # Requests can share a timestamp and correlation prefix.
+        filename = f"{timestamp}_{prefix}_{uuid4().hex[:8]}.json"
         filepath = os.path.join(deadletter_dir, filename)
 
         deadletter_content = {
