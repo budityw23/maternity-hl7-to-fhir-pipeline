@@ -300,9 +300,19 @@ async def test_adt_preserves_existing_orm_visit(empty_pipeline):
 
 
 @pytest.mark.asyncio
-async def test_adt_without_visit(empty_pipeline):
+async def test_spaces_around_visit_number_keep_one_encounter(empty_pipeline):
     client, hapi = empty_pipeline
-    await send(client, ADT, dict(load(ADT), visitNumber=""))
+    visit = load(ORM)["visitNumber"]
+    await send(client, ADT, dict(load(ADT), visitNumber=f" {visit} "))
+    await send(client, ORM)
+    assert hapi.count("Encounter") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("visit", ["", " "])
+async def test_adt_without_visit(empty_pipeline, visit):
+    client, hapi = empty_pipeline
+    await send(client, ADT, dict(load(ADT), visitNumber=visit))
     assert hapi.count("Encounter") == 0
     (condition,) = hapi.resources["Condition"].values()
     assert "encounter" not in condition

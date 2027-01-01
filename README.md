@@ -360,7 +360,7 @@ python -m pytest tests/e2e/test_eu_pipeline.py -v
 
 E2E tests auto-skip when the Docker stack is not running, so `pytest tests/` remains safe to run without Docker.
 
-**Test suite** · 316 tests. The 293 unit and integration tests cover 94.13% of application lines. The other 23 tests require the live Docker stack.
+**Test suite** · 318 tests. The 295 unit and integration tests cover 94.15% of application lines. The other 23 tests require the live Docker stack.
 
 ## Project Structure
 

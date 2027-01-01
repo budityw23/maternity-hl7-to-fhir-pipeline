@@ -50,6 +50,11 @@ class AdtPayload(BaseModel):
             raise ValueError("MRN is required and must not be empty")
         return value.strip()
 
+    @field_validator("visitNumber")
+    @classmethod
+    def strip_visit_number(cls, value: str) -> str:
+        return value.strip()
+
     @field_validator("gender")
     @classmethod
     def gender_must_be_valid(cls, value: str) -> str:
