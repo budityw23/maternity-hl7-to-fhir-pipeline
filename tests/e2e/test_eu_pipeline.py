@@ -15,7 +15,7 @@ pytestmark = pytest.mark.e2e
 
 EU_PATIENT_PROFILE = "http://hl7.eu/fhir/base/StructureDefinition/patient-eu"
 ICD10_WHO_SYSTEM = "http://hl7.org/fhir/sid/icd-10"
-NHS_NUMBER_SYSTEM = "http://fhir.nhs.uk/Id/nhs-number"
+NHS_NUMBER_SYSTEM = "https://fhir.nhs.uk/Id/nhs-number"
 IPS_BUNDLE_PROFILE = "http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips"
 MRN_SYSTEM = "http://hospital.local/mrn"
 
@@ -32,7 +32,7 @@ def _is_eu_mode(fastapi_http: httpx.Client) -> bool:
                 "name": {"family": "PROBE", "given": "EU"},
                 "birthDate": "20000101",
                 "gender": "F",
-                "address": {"line": "1 TEST ST", "city": "LONDON", "postalCode": "SW1A 1AA", "country": "GB"},
+                "address": {"line": "1 TEST ST", "city": "LONDON", "state": "", "postalCode": "SW1A 1AA", "country": "GB"},
                 "diagnoses": [],
             },
             headers={"X-Correlation-ID": "eu-probe"},
@@ -79,7 +79,7 @@ EU_ADT_PAYLOAD = {
     "name": {"family": "SMITH", "given": "EMMA", "middle": "JANE", "prefix": "MRS"},
     "birthDate": "19900210",
     "gender": "F",
-    "address": {"line": "42 BAKER ST", "city": "LONDON", "postalCode": "NW1 6XE", "country": "GB"},
+    "address": {"line": "42 BAKER ST", "city": "LONDON", "state": "", "postalCode": "NW1 6XE", "country": "GB"},
     "phone": "+447911123456",
     "diagnoses": [
         {"code": "O80", "display": "Encounter for full-term uncomplicated delivery", "codeSystem": "I10", "recordedDate": "20260527093000"},

@@ -448,6 +448,7 @@ maternity-hl7-to-fhir/
 - A correction that changes the observation time creates a new result.
 - Observations and Conditions saved before this change lack the new identifiers. The first resend creates another copy.
 - When a message contains two blood pressure readings, only the last pair is kept.
+- A correction that contains only the systolic or only the diastolic value creates a separate result. The original blood pressure panel is not updated.
 
 ## FHIR Validation
 
